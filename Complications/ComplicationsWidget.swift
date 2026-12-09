@@ -76,11 +76,29 @@ struct SimpleEntry: TimelineEntry {
     }
 
     var formattedElapsedTime: String {
-        let formatter = DateComponentsFormatter()
-        formatter.allowedUnits = [.hour, .minute, .second]
-        formatter.unitsStyle = .positional
-        formatter.zeroFormattingBehavior = .pad
-        return formatter.string(from: elapsedTimeInterval) ?? "00:00:00"
+        // Use elapsed 24-hour days and 7-day weeks, independent of calendar/DST changes.
+        let minutes = Int(max(0, elapsedTimeInterval) / 60)
+        let hours = minutes / 60
+        let days = hours / 24
+        let weeks = days / 7
+
+        let primary: Int
+        let secondary: Int
+        let primaryUnit: String
+        let secondaryUnit: String
+
+        if weeks > 0 {
+            (primary, secondary, primaryUnit, secondaryUnit) = (weeks, days % 7, "w", "d")
+        } else if days > 0 {
+            (primary, secondary, primaryUnit, secondaryUnit) = (days, hours % 24, "d", "h")
+        } else if hours > 0 {
+            (primary, secondary, primaryUnit, secondaryUnit) = (hours, minutes % 60, "h", "m")
+        } else {
+            return "\(minutes)m"
+        }
+
+        let result = "\(primary)\(primaryUnit)"
+        return secondary > 0 ? "\(result) \(secondary)\(secondaryUnit)" : result
     }
 }
 
@@ -128,6 +146,7 @@ struct CircularView: View {
             Text(entry.formattedElapsedTime)
                 .font(.system(size: 10))
                 .monospacedDigit()
+                .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
     }
@@ -150,14 +169,8 @@ struct CornerView: View {
                 // Image(systemName: "clock.arrow.2.circlepath")
                 //     .font(.title.bold())
             } currentValueLabel: {
-                // Format the value appropriately
-                if entry.elapsedTimeInterval >= 3600 {
-                    Text("\(Int(entry.elapsedTimeInterval / 3600))h")
-                        .monospacedDigit()
-                } else {
-                    Text("\(max(1, Int(entry.elapsedTimeInterval / 60)))m")
-                        .monospacedDigit()
-                }
+                Text(entry.formattedElapsedTime)
+                    .monospacedDigit()
             } minimumValueLabel: {
                 Text("0")
             } maximumValueLabel: {
@@ -243,6 +256,17 @@ struct Complications_Previews: PreviewProvider {
 
             ComplicationsEntryView(entry: previewEntry)
                 .previewContext(WidgetPreviewContext(family: .accessoryCorner))
+
+            // Include long abstinence durations so unit transitions are easy to review.
+            ForEach([8 * 3600 + 23 * 60, 3 * 86400 + 8 * 3600, 218 * 3600 + 23 * 60 + 26], id: \.self) { seconds in
+                ComplicationsEntryView(entry: SimpleEntry(
+                    date: previewEntry.date,
+                    lastSmokeDate: previewEntry.date.addingTimeInterval(-Double(seconds)),
+                    lastNicotineDate: nil,
+                    configuration: ConfigurationIntent()
+                ))
+                .previewContext(WidgetPreviewContext(family: .accessoryInline))
+            }
         }
     }
 }
